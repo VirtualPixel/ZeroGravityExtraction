@@ -1,0 +1,100 @@
+using Photon.Pun;
+using UnityEngine;
+using ZeroGravityExtraction.Configuration;
+
+namespace ZeroGravityExtraction.Services
+{
+    // Lives on the grab anchor. In button mode it toggles this pad's zero-gravity. Anyone, with
+    // or without the mod, can flip it by poking the little sphere with something physical — a
+    // tumbling player, a thrown body, a dead head, a chucked valuable. A modded player can also
+    // just grab it. The host owns the toggle and detects pokes from synced object positions.
+    public class PadAnchor : MonoBehaviour
+    {
+        public bool ZeroGravityOn;
+        public bool ButtonMode;
+        public int PadViewId;
+        public ExtractionPoint? Point;
+
+        private const float PokeCooldown = 0.5f;
+
+        private StaticGrabObject? _staticGrab;
+        private bool _wasGrabbed;
+        private bool _wasPoked;
+        private float _pokeCooldownTimer;
+
+        private void Awake() => _staticGrab = GetComponent<StaticGrabObject>();
+
+        private void Update()
+        {
+            if (!ButtonMode)
+            {
+                _wasGrabbed = false;
+                _wasPoked = false;
+                return;
+            }
+
+            // Modded client: grabbing the button routes a toggle to the host.
+            if (_staticGrab != null)
+            {
+                bool grabbed = PhysGrabber.instance != null && PhysGrabber.instance.grabbedStaticGrabObject == _staticGrab;
+                if (grabbed && !_wasGrabbed)
+                    GrabToggle();
+                _wasGrabbed = grabbed;
+            }
+
+            // Anyone (no mod needed): the host flips it when something pokes the spot — unless the
+            // non-host button is switched off, which leaves toggling to modded players grabbing it.
+            if (SemiFunc.IsMasterClientOrSingleplayer() && PluginConfig.NonHostButton.Value)
+                PokeCheck();
+        }
+
+        private void PokeCheck()
+        {
+            if (_pokeCooldownTimer > 0f)
+                _pokeCooldownTimer -= Time.deltaTime;
+
+            bool poked = SomethingPoking();
+            if (poked && !_wasPoked && _pokeCooldownTimer <= 0f)
+            {
+                ZeroGravityOn = !ZeroGravityOn;
+                _pokeCooldownTimer = PokeCooldown;
+                ZeroGravityExtraction.LogInfo($"Pad zero-gravity toggled {(ZeroGravityOn ? "on" : "off")} (poked).");
+                ZeroGravityPadService.Instance?.PlayToggleSound(ZeroGravityOn, Point!);
+            }
+            _wasPoked = poked;
+        }
+
+        // A tall thin column at the spot (so you don't have to land a precise jump on it). Any
+        // moving physics object overlapping it counts; static geometry has no rigidbody.
+        private bool SomethingPoking()
+        {
+            float radius = AnchorSettings.Size;
+            Vector3 top = transform.position + Vector3.up * (AnchorSettings.PokeHeight * 0.5f);
+            Vector3 bottom = transform.position - Vector3.up * (AnchorSettings.PokeHeight * 0.5f);
+            foreach (Collider hit in Physics.OverlapCapsule(top, bottom, radius, ~0, QueryTriggerInteraction.Collide))
+            {
+                if (hit.transform.IsChildOf(transform))
+                    continue; // the anchor itself
+                Rigidbody? rb = hit.attachedRigidbody;
+                float pokeSpeed = PluginConfig.PokeSpeedMetersPerSecond();
+                if (rb != null && rb.velocity.sqrMagnitude > pokeSpeed * pokeSpeed)
+                    return true;
+            }
+            return false;
+        }
+
+        private void GrabToggle()
+        {
+            if (SemiFunc.IsMasterClientOrSingleplayer())
+            {
+                ZeroGravityOn = !ZeroGravityOn;
+                ZeroGravityExtraction.LogInfo($"Pad zero-gravity toggled {(ZeroGravityOn ? "on" : "off")}.");
+                ZeroGravityPadService.Instance?.PlayToggleSound(ZeroGravityOn, Point!);
+            }
+            else if (PunManager.instance != null && PadViewId != 0)
+            {
+                PunManager.instance.photonView.RPC("ZGE_TogglePad", RpcTarget.MasterClient, PadViewId);
+            }
+        }
+    }
+}

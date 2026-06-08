@@ -1,0 +1,11 @@
+# Changelog
+
+## 1.0.0
+
+First release.
+
+- Flip an extraction pad to zero gravity and everything in it floats with the game's own zero-gravity staff effect, so you can stack a haul up the chute instead of cramming it onto the pad. It settles back down once it leaves.
+- Floats valuables, items, weapons, Semibots and enemies, each with its own toggle.
+- Toggle a pad by grabbing the spot if you have the mod, or by poking it with something fast if you don't. The non-host button can be switched off, and the poke sensitivity has Low/Medium/High settings.
+- Vanilla+ mode: instead of floating the whole pad for free, power a zero-gravity zone with a deployed drone latched onto the pad. It drains the drone's battery while it runs.
+- Host-only install — the rest of the lobby sees the float whether or not they have the mod.

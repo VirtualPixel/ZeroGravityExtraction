@@ -1,0 +1,481 @@
+using System.Collections;
+using System.Collections.Generic;
+using Photon.Pun;
+using UnityEngine;
+using ZeroGravityExtraction.Configuration;
+
+namespace ZeroGravityExtraction.Services
+{
+    // Host-only. Re-uses the zero-gravity staff's own effect: while something sits in an active
+    // extraction pad, the host spawns the staff's SemiAffect on it. The host owns physics, so the
+    // lifting and tumbling syncs to everyone; the sparkle particles show on the host's screen.
+    // Once an object leaves the pad it stops being refreshed and settles back down.
+    public class ZeroGravityPadService : MonoBehaviour
+    {
+        // One pulse floats a target for AffectTime seconds (the game then doubles it). Keep it
+        // short so leaving the pad settles quickly; refresh before it lapses to stay airborne.
+        private const float AffectTime = 1.5f;
+        private const float TickInterval = 0.5f;
+
+        private readonly struct FloatTarget
+        {
+            public readonly int Key;
+            public readonly Vector3 Position;
+            public readonly PhysGrabObject? PhysObject;
+            public readonly PlayerAvatar? Player;
+
+            public FloatTarget(int key, Vector3 position, PhysGrabObject? physObject, PlayerAvatar? player)
+            {
+                Key = key;
+                Position = position;
+                PhysObject = physObject;
+                Player = player;
+            }
+        }
+
+        internal static ZeroGravityPadService? Instance;
+
+        private GameObject? _affectPrefab;
+        private bool _resolveFailed;
+        private int _resolveAttempts;
+        private bool _anchorsFailed;
+
+        private readonly HashSet<int> _seen = new();
+        private readonly List<int> _stale = new();
+        private readonly List<FloatTarget> _targets = new();
+        private readonly Dictionary<int, GameObject> _anchors = new();
+        private readonly Dictionary<int, SemiAffect> _activeAffects = new();
+
+        private void OnEnable()
+        {
+            Instance = this;
+            StartCoroutine(Loop());
+        }
+
+        private IEnumerator Loop()
+        {
+            var wait = new WaitForSeconds(TickInterval);
+            while (true)
+            {
+                yield return wait;
+                Tick();
+            }
+        }
+
+        private void Tick()
+        {
+            if (!PluginConfig.Enabled.Value)
+                return;
+            if (RoundDirector.instance == null)
+                return;
+
+            // Every client builds its own anchors so anyone with the mod can press the button.
+            EnsureAnchors();
+
+            // Only the host runs the float and owns the toggle state. The host simulates physics,
+            // so the lifting/tumbling syncs to everyone; the sparkle shows on the host's screen.
+            if (!SemiFunc.IsMasterClientOrSingleplayer())
+                return;
+            if (_resolveFailed)
+                return;
+            if (_affectPrefab == null && !TryResolveEffect())
+                return;
+
+            _targets.Clear();
+            _seen.Clear();
+            if (PluginConfig.VanillaPlus.Value)
+                CollectDroneZoneTargets();
+            else
+                CollectButtonToggledTargets();
+
+            foreach (FloatTarget target in _targets)
+                ApplyFloat(target);
+
+            // Always prune, even when nothing is active, so toggling a pad off (or a drone running
+            // out) drops whatever was floating and clears its tumble wings on the next tick.
+            PruneLeftBehind();
+        }
+
+        // Vanilla+ mode: each active pad floats a tall column at its centre, but only while a
+        // switched-on zero-gravity drone is actually latched onto that pad, and only that drone's
+        // battery drains. The column is tall so lifted objects don't rise out and start bobbing.
+        private void CollectDroneZoneTargets()
+        {
+            foreach (GameObject pointObject in RoundDirector.instance.extractionPointList)
+            {
+                ExtractionPoint? point = ActivePoint(pointObject);
+                if (point != null && IsPadPowered(point))
+                    FloatColumn(point);
+            }
+
+            EncourageDronesToGrabAnchors();
+        }
+
+        // Vanilla+ off mode: each pad floats its whole volume while its anchor button is toggled on.
+        private void CollectButtonToggledTargets()
+        {
+            foreach (GameObject pointObject in RoundDirector.instance.extractionPointList)
+            {
+                ExtractionPoint? point = ActivePoint(pointObject);
+                if (point == null)
+                    continue;
+                if (!_anchors.TryGetValue(point.GetInstanceID(), out GameObject anchor) || anchor == null)
+                    continue;
+                var padAnchor = anchor.GetComponent<PadAnchor>();
+                if (padAnchor != null && padAnchor.ZeroGravityOn)
+                    FloatPadVolume(point);
+            }
+        }
+
+        // An extraction point with a live room volume, or null if it isn't currently in play.
+        private static ExtractionPoint? ActivePoint(GameObject pointObject)
+        {
+            if (pointObject == null)
+                return null;
+            var point = pointObject.GetComponent<ExtractionPoint>();
+            if (point == null || point.roomVolume == null || !point.roomVolume.activeInHierarchy)
+                return null;
+            return point;
+        }
+
+        // Host-side: a client asked to toggle this pad, so flip its anchor's state.
+        internal void TogglePadByPoint(ExtractionPoint point)
+        {
+            if (!_anchors.TryGetValue(point.GetInstanceID(), out GameObject anchor) || anchor == null)
+                return;
+            var padAnchor = anchor.GetComponent<PadAnchor>();
+            if (padAnchor == null)
+                return;
+            padAnchor.ZeroGravityOn = !padAnchor.ZeroGravityOn;
+            ZeroGravityExtraction.LogInfo($"Pad zero-gravity toggled {(padAnchor.ZeroGravityOn ? "on" : "off")} (remote).");
+            PlayToggleSound(padAnchor.ZeroGravityOn, point);
+        }
+
+        // The zero-gravity drone's own power on/off sounds, played through the game's audio so they
+        // sit in the world at the pad. Full volume, with the falloff range widened so the sound
+        // still reads at full strength from where you're standing rather than fading at the edge.
+        private const float ToggleVolume = 1f;
+        private const float ToggleFalloff = 3f;
+        private Sound? _onSound;
+        private Sound? _offSound;
+        private bool _soundsResolved;
+
+        internal void PlayToggleSound(bool on, ExtractionPoint point)
+        {
+            ResolveToggleSounds();
+            Vector3 position = AnchorPosition(point);
+            Sound? sound = on ? _onSound : _offSound;
+            if (sound != null)
+                sound.Play(position, ToggleVolume, ToggleFalloff);
+            else if (point != null)
+                (on ? point.soundButton : point.soundCancel)?.Play(position);
+        }
+
+        // The grab spot itself, so the toggle sound comes from the pad rather than your head.
+        private Vector3 AnchorPosition(ExtractionPoint point)
+        {
+            if (point != null && _anchors.TryGetValue(point.GetInstanceID(), out GameObject anchor) && anchor != null)
+                return anchor.transform.position;
+            if (point != null)
+                return point.transform.position;
+            return Camera.main != null ? Camera.main.transform.position : Vector3.zero;
+        }
+
+        private void ResolveToggleSounds()
+        {
+            if (_soundsResolved || StatsManager.instance == null)
+                return;
+
+            foreach (Item item in StatsManager.instance.itemDictionary.Values)
+            {
+                GameObject? prefab = item != null ? item.prefab?.Prefab : null;
+                var drone = prefab != null ? prefab.GetComponentInChildren<ItemDrone>(true) : null;
+                if (drone == null || drone.GetComponentInChildren<ItemDroneZeroGravity>(true) == null)
+                    continue;
+                ItemDroneSounds sounds = drone.itemDroneSounds; // serialized reference, not a child
+                if (sounds == null)
+                    continue;
+                _onSound = sounds.DroneStart;
+                _offSound = sounds.DroneEnd;
+                _soundsResolved = true;
+                return;
+            }
+        }
+
+        // Create the grab anchor on every active pad, in either mode (drone target / button).
+        private void EnsureAnchors()
+        {
+            foreach (GameObject pointObject in RoundDirector.instance.extractionPointList)
+            {
+                ExtractionPoint? point = ActivePoint(pointObject);
+                if (point != null)
+                    EnsureAnchor(point);
+            }
+        }
+
+        // Make every active zero-gravity drone willing to grab non-valuables, so when one is
+        // deployed on a pad its own search latches onto the invisible anchor sitting there.
+        private static void EncourageDronesToGrabAnchors()
+        {
+            foreach (ItemDrone drone in ItemDrone.activeDrones)
+            {
+                if (drone != null && drone.itemActivated && drone.GetComponent<ItemDroneZeroGravity>() != null)
+                    drone.targetNonValuables = true;
+            }
+        }
+
+        // A tiny, invisible, immovable object pinned at the pad's grab spot. It carries exactly
+        // the pieces the drone's search needs (collider + PhysGrabObjectCollider + Rigidbody +
+        // PhotonView + PhysGrabObject) so a deployed drone treats it like something to grab.
+        private void EnsureAnchor(ExtractionPoint point)
+        {
+            if (_anchorsFailed)
+                return;
+            int key = point.GetInstanceID();
+            bool buttonMode = !PluginConfig.VanillaPlus.Value;
+
+            if (_anchors.TryGetValue(key, out GameObject existing) && existing != null)
+            {
+                var current = existing.GetComponent<PadAnchor>();
+                if (current != null && current.ButtonMode == buttonMode)
+                    return;
+                Object.Destroy(existing); // mode changed, rebuild as the other kind
+                _anchors.Remove(key);
+            }
+
+            try
+            {
+                Transform parent = point.platform != null ? point.platform : point.transform;
+                var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                go.name = "ZeroGravityExtraction_Anchor";
+                // The grab raycast only accepts this tag/layer for either interaction.
+                go.tag = "Phys Grab Object";
+                go.layer = LayerMask.NameToLayer("PhysGrabObject");
+                go.transform.SetParent(parent, worldPositionStays: false);
+                // Place it at the grab spot up front so its grab point is computed here, not at
+                // the pad origin. AnchorLock then keeps it pinned there.
+                go.transform.localPosition = AnchorSettings.GrabOffset;
+                go.transform.localRotation = Quaternion.identity;
+                go.GetComponent<Renderer>().enabled = false; // invisible; the spot is the loot point
+                go.AddComponent<PhotonView>();
+
+                if (buttonMode)
+                {
+                    // Press-in-place button, like the extraction button. No PhysGrabObject, so the
+                    // gravity gun resolves the grab to this instead of picking it up.
+                    var staticGrab = go.AddComponent<StaticGrabObject>();
+                    staticGrab.colliderTransform = go.transform;
+                    staticGrab.uiPosition = go.transform;
+                    staticGrab.hoverText = "Zero Gravity";
+                }
+                else
+                {
+                    // Drone target: a grabbable physics object the deployed drone latches onto.
+                    go.AddComponent<Rigidbody>();
+                    go.AddComponent<PhysGrabObject>();
+                    go.AddComponent<PhysGrabObjectCollider>();
+                }
+
+                var padAnchor = go.AddComponent<PadAnchor>();
+                padAnchor.ButtonMode = buttonMode;
+                padAnchor.Point = point;
+                padAnchor.PadViewId = point.photonView != null ? point.photonView.ViewID : 0;
+                go.AddComponent<AnchorLock>();
+
+                _anchors[key] = go;
+                ZeroGravityExtraction.LogVerbose($"Anchor placed on pad {key} ({(buttonMode ? "button" : "drone")}).");
+            }
+            catch (System.Exception e)
+            {
+                _anchorsFailed = true;
+                ZeroGravityExtraction.Logger.LogWarning($"Anchor creation failed: {e.Message}");
+            }
+        }
+
+        // A vertical column centred on the pad floor: wide as the radius, tall as the zone height,
+        // oriented to the pad so the whole thing is defined relative to the extraction.
+        private void FloatColumn(ExtractionPoint point)
+        {
+            Transform anchor = point.platform != null ? point.platform : point.transform;
+            float height = AnchorSettings.ZoneHeight;
+            Vector3 basePoint = anchor.TransformPoint(new Vector3(AnchorSettings.GrabOffset.x, 0f, AnchorSettings.GrabOffset.z));
+            Vector3 center = basePoint + anchor.up * (height * 0.5f);
+            var half = new Vector3(AnchorSettings.ZoneRadius, height * 0.5f, AnchorSettings.ZoneRadius);
+
+            foreach (Collider hit in Physics.OverlapBox(center, half, anchor.rotation, ~0, QueryTriggerInteraction.Collide))
+                Consider(hit);
+        }
+
+        // Float everything inside one pad's room volume. Volumes can be box or mesh colliders,
+        // so overlap each one's world bounds rather than assuming a shape.
+        private void FloatPadVolume(ExtractionPoint point)
+        {
+            foreach (Collider volume in point.roomVolume.GetComponentsInChildren<Collider>())
+            {
+                Bounds bounds = volume.bounds;
+                foreach (Collider hit in Physics.OverlapBox(bounds.center, bounds.extents, Quaternion.identity, ~0, QueryTriggerInteraction.Collide))
+                    Consider(hit);
+            }
+        }
+
+        // A pad is powered only while a switched-on zero-gravity drone has actually latched onto
+        // this pad's anchor (the grab point) — not merely sitting in the area. The drone drains
+        // itself at its normal rate while attached, so we don't touch its battery.
+        private bool IsPadPowered(ExtractionPoint point)
+        {
+            if (!_anchors.TryGetValue(point.GetInstanceID(), out GameObject anchor) || anchor == null)
+                return false;
+            var anchorPhys = anchor.GetComponent<PhysGrabObject>();
+            if (anchorPhys == null)
+                return false;
+
+            foreach (ItemDrone drone in ItemDrone.activeDrones)
+            {
+                if (drone == null || !drone.itemActivated || drone.GetComponent<ItemDroneZeroGravity>() == null)
+                    continue;
+                var battery = drone.GetComponent<ItemBattery>();
+                if (battery == null || battery.batteryLife <= 0f)
+                    continue;
+                if (drone.magnetActive && drone.magnetTargetPhysGrabObject == anchorPhys)
+                    return true;
+            }
+            return false;
+        }
+
+        private void Consider(Collider hit)
+        {
+            var player = hit.GetComponentInParent<PlayerAvatar>();
+            if (player != null)
+            {
+                if (PluginConfig.FloatPlayers.Value)
+                    Register(player.GetInstanceID(), player.transform.position, player.tumble.physGrabObject, player);
+                return;
+            }
+
+            var enemy = hit.GetComponentInParent<EnemyParent>();
+            if (enemy != null)
+            {
+                if (PluginConfig.FloatEnemies.Value)
+                    Register(enemy.GetInstanceID(), enemy.transform.position, enemy.GetComponentInChildren<PhysGrabObject>(), null);
+                return;
+            }
+
+            var physObject = hit.GetComponentInParent<PhysGrabObject>();
+            if (physObject != null && PhysObjectAllowed(physObject))
+                Register(physObject.GetInstanceID(), physObject.transform.position, physObject, null);
+        }
+
+        // Sort a grabbable into valuable / weapon / item and honour that category's toggle.
+        private static bool PhysObjectAllowed(PhysGrabObject physObject)
+        {
+            if (physObject.GetComponent<ValuableObject>() != null)
+                return PluginConfig.FloatValuables.Value;
+
+            var attributes = physObject.GetComponent<ItemAttributes>();
+            if (attributes != null && attributes.item != null && IsWeapon(attributes.item.itemType))
+                return PluginConfig.FloatWeapons.Value;
+
+            return PluginConfig.FloatItems.Value;
+        }
+
+        private static bool IsWeapon(SemiFunc.itemType type)
+        {
+            return type == SemiFunc.itemType.gun
+                || type == SemiFunc.itemType.melee
+                || type == SemiFunc.itemType.launcher
+                || type == SemiFunc.itemType.grenade
+                || type == SemiFunc.itemType.mine;
+        }
+
+        private void Register(int key, Vector3 position, PhysGrabObject? physObject, PlayerAvatar? player)
+        {
+            if (_seen.Add(key))
+                _targets.Add(new FloatTarget(key, position, physObject, player));
+        }
+
+        private void ApplyFloat(FloatTarget target)
+        {
+            // One staff affect per target, kept alive for the sparkle + zero-g. Passing the avatar
+            // (null for objects/enemies) lets the affect run its full player handling — tumble,
+            // wings and the input-driven drift that lets a floating Semibot still steer itself.
+            // Its particles are set to not auto-destroy, so it survives between ticks.
+            if (target.PhysObject == null)
+                return;
+            if (_activeAffects.TryGetValue(target.Key, out SemiAffect existing) && existing != null)
+            {
+                existing.timer = existing.timerTotal;
+                return;
+            }
+
+            var affect = Object.Instantiate(_affectPrefab!, target.Position, Quaternion.identity)
+                .GetComponent<SemiAffect>();
+            affect.direction = Vector3.up;
+            affect.positionOfOriginalAreaOfEffect = target.Position;
+            affect.SetupSingleplayer(target.PhysObject.transform, target.PhysObject, AffectTime, target.Player);
+            foreach (ParticleSystem ps in affect.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                ParticleSystem.MainModule main = ps.main;
+                main.stopAction = ParticleSystemStopAction.None;
+            }
+            _activeAffects[target.Key] = affect;
+        }
+
+        // Destroy the affect for anything that has left every pad. The affects no longer
+        // self-destroy, so this is what makes the float stop on exit.
+        private void PruneLeftBehind()
+        {
+            if (_activeAffects.Count == 0)
+                return;
+            _stale.Clear();
+            foreach (KeyValuePair<int, SemiAffect> entry in _activeAffects)
+                if (!_seen.Contains(entry.Key))
+                {
+                    if (entry.Value != null)
+                        Object.Destroy(entry.Value.gameObject);
+                    _stale.Add(entry.Key);
+                }
+            foreach (int key in _stale)
+                _activeAffects.Remove(key);
+        }
+
+        // Borrow the zero-gravity staff's effect prefab at runtime instead of hardcoding it:
+        // item -> staff -> launched orb -> the area effect that carries the floating affect.
+        // The staff only has to exist in the item list; nobody needs to own it.
+        private bool TryResolveEffect()
+        {
+            StatsManager stats = StatsManager.instance;
+            if (stats == null || stats.itemDictionary.Count == 0)
+                return false; // items load at run start; keep trying until they're there
+
+            bool sawStaff = false;
+            foreach (Item item in stats.itemDictionary.Values)
+            {
+                GameObject? itemPrefab = item != null ? item.prefab?.Prefab : null;
+                var staff = itemPrefab != null ? itemPrefab.GetComponentInChildren<ItemStaffZeroGravity>(true) : null;
+                if (staff == null)
+                    continue;
+
+                sawStaff = true;
+                GameObject? orb = staff.projectilePrefab?.Prefab;
+                var area = orb != null ? orb.GetComponentInChildren<SemiAreaOfEffect>(true) : null;
+                GameObject? affectPrefab = area?.semiAffectPrefab?.Prefab;
+                if (affectPrefab == null || affectPrefab.GetComponentInChildren<SemiAffectZeroGravity>(true) == null)
+                    continue;
+
+                _affectPrefab = affectPrefab;
+                ZeroGravityExtraction.LogInfo($"Resolved zero-gravity effect from '{item!.name}'.");
+                return true;
+            }
+
+            // A populated dictionary with no usable effect means the chain really isn't there.
+            // Give it a few run-start ticks first to rule out a partial load, then give up loudly.
+            if (++_resolveAttempts >= 5)
+            {
+                _resolveFailed = true;
+                ZeroGravityExtraction.Logger.LogWarning(
+                    $"Zero-gravity staff effect not found (scanned {stats.itemDictionary.Count} items, staff present: {sawStaff}); floating disabled.");
+            }
+            return false;
+        }
+    }
+}

@@ -1,0 +1,11 @@
+# Build output
+bin/
+obj/
+*.user
+
+# Packaging artifacts — the Thunderstore zip and its staging folder are rebuilt each time
+BuildZip/ZeroGravityExtraction/
+BuildZip/*.zip
+
+# Generated at build from the csproj version
+ZeroGravityExtraction/BuildInfo.g.cs
