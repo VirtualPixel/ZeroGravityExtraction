@@ -35,6 +35,11 @@ namespace ZeroGravityExtraction.Services
 
         internal static ZeroGravityPadService? Instance;
 
+        // Set on a client when the host announces it's running the mod (see ZeroGravityNet). Until
+        // then a client stays hands-off — joining an unmodded host must not spawn a grab spot that
+        // looks interactive but does nothing. The host itself never needs it.
+        internal static bool HostHasMod;
+
         private GameObject? _affectPrefab;
         private bool _resolveFailed;
         private int _resolveAttempts;
@@ -69,12 +74,16 @@ namespace ZeroGravityExtraction.Services
             if (RoundDirector.instance == null)
                 return;
 
-            // Every client builds its own anchors so anyone with the mod can press the button.
-            EnsureAnchors();
+            // Build anchors only where they'll do something: when we're the host, or when the host
+            // has announced the mod. A client in an unmodded host's game must not get a grab spot
+            // it can poke or grab to no effect.
+            bool host = SemiFunc.IsMasterClientOrSingleplayer();
+            if (host || HostHasMod)
+                EnsureAnchors();
 
             // Only the host runs the float and owns the toggle state. The host simulates physics,
             // so the lifting/tumbling syncs to everyone; the sparkle shows on the host's screen.
-            if (!SemiFunc.IsMasterClientOrSingleplayer())
+            if (!host)
                 return;
             if (_resolveFailed)
                 return;
