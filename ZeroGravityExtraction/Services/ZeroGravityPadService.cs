@@ -20,13 +20,15 @@ namespace ZeroGravityExtraction.Services
         private readonly struct FloatTarget
         {
             public readonly int Key;
+            public readonly int ViewId;     // the networked path addresses targets by PhotonView
             public readonly Vector3 Position;
             public readonly PhysGrabObject? PhysObject;
             public readonly PlayerAvatar? Player;
 
-            public FloatTarget(int key, Vector3 position, PhysGrabObject? physObject, PlayerAvatar? player)
+            public FloatTarget(int key, int viewId, Vector3 position, PhysGrabObject? physObject, PlayerAvatar? player)
             {
                 Key = key;
+                ViewId = viewId;
                 Position = position;
                 PhysObject = physObject;
                 Player = player;
@@ -41,6 +43,7 @@ namespace ZeroGravityExtraction.Services
         internal static bool HostHasMod;
 
         private GameObject? _affectPrefab;
+        private string? _orbResourcePath;
         private bool _resolveFailed;
         private int _resolveAttempts;
         private bool _anchorsFailed;
@@ -50,6 +53,14 @@ namespace ZeroGravityExtraction.Services
         private readonly List<FloatTarget> _targets = new();
         private readonly Dictionary<int, GameObject> _anchors = new();
         private readonly Dictionary<int, SemiAffect> _activeAffects = new();
+
+        // Networked-pulse state (multiplayer only). Re-fire the area effect just before the last
+        // batch lapses; _pulsed tracks who's currently covered so newcomers fire right away.
+        private const float NetworkPulseInterval = AffectTime * 2f - 0.5f;
+        private float _nextPulse;
+        private readonly HashSet<int> _pulsed = new();
+        private readonly List<int> _viewIds = new();
+        private readonly List<float> _times = new();
 
         private void OnEnable()
         {
@@ -97,12 +108,21 @@ namespace ZeroGravityExtraction.Services
             else
                 CollectButtonToggledTargets();
 
-            foreach (FloatTarget target in _targets)
-                ApplyFloat(target);
-
-            // Always prune, even when nothing is active, so toggling a pad off (or a drone running
-            // out) drops whatever was floating and clears its tumble wings on the next tick.
-            PruneLeftBehind();
+            if (SemiFunc.IsMultiplayer())
+            {
+                // Spawn the affects on every client — modded or not — through the game's own
+                // networked area effect, so everyone sees the sparkle and float.
+                NetworkPulse();
+            }
+            else
+            {
+                // Singleplayer: one refreshable local affect per target (the networked RPC's
+                // singleplayer branch relies on DoAreaOfEffect, which we don't drive). Smooth, and
+                // pruning stops it on exit / clears tumble wings.
+                foreach (FloatTarget target in _targets)
+                    ApplyFloat(target);
+                PruneLeftBehind();
+            }
         }
 
         // Vanilla+ mode: each active pad floats a tall column at its centre, but only while a
@@ -357,7 +377,7 @@ namespace ZeroGravityExtraction.Services
             if (player != null)
             {
                 if (PluginConfig.FloatPlayers.Value)
-                    Register(player.GetInstanceID(), player.transform.position, player.tumble.physGrabObject, player);
+                    Register(player.GetInstanceID(), ViewIdOf(player.photonView), player.transform.position, player.tumble.physGrabObject, player);
                 return;
             }
 
@@ -365,14 +385,16 @@ namespace ZeroGravityExtraction.Services
             if (enemy != null)
             {
                 if (PluginConfig.FloatEnemies.Value)
-                    Register(enemy.GetInstanceID(), enemy.transform.position, enemy.GetComponentInChildren<PhysGrabObject>(), null);
+                    Register(enemy.GetInstanceID(), ViewIdOf(enemy.photonView), enemy.transform.position, enemy.GetComponentInChildren<PhysGrabObject>(), null);
                 return;
             }
 
             var physObject = hit.GetComponentInParent<PhysGrabObject>();
             if (physObject != null && PhysObjectAllowed(physObject))
-                Register(physObject.GetInstanceID(), physObject.transform.position, physObject, null);
+                Register(physObject.GetInstanceID(), ViewIdOf(physObject.photonView), physObject.transform.position, physObject, null);
         }
+
+        private static int ViewIdOf(PhotonView? view) => view != null ? view.ViewID : 0;
 
         // Sort a grabbable into valuable / weapon / item and honour that category's toggle.
         private static bool PhysObjectAllowed(PhysGrabObject physObject)
@@ -396,10 +418,79 @@ namespace ZeroGravityExtraction.Services
                 || type == SemiFunc.itemType.mine;
         }
 
-        private void Register(int key, Vector3 position, PhysGrabObject? physObject, PlayerAvatar? player)
+        private void Register(int key, int viewId, Vector3 position, PhysGrabObject? physObject, PlayerAvatar? player)
         {
             if (_seen.Add(key))
-                _targets.Add(new FloatTarget(key, position, physObject, player));
+                _targets.Add(new FloatTarget(key, viewId, position, physObject, player));
+        }
+
+        // Multiplayer: drive the game's networked area effect so every client (modded or not)
+        // spawns the real affect. Re-fire the whole batch when it's about to lapse; in between,
+        // affect only newcomers so a freshly-arrived object doesn't hang unfloated until the cycle.
+        private void NetworkPulse()
+        {
+            if (_targets.Count == 0)
+            {
+                _pulsed.Clear();
+                return;
+            }
+
+            bool full = Time.time >= _nextPulse;
+            _viewIds.Clear();
+            _times.Clear();
+            foreach (FloatTarget target in _targets)
+            {
+                if (target.ViewId == 0)
+                    continue;
+                if (!full && _pulsed.Contains(target.Key))
+                    continue; // already floating — leave it be until the next full refresh
+                _viewIds.Add(target.ViewId);
+                _times.Add(AffectTime);
+            }
+
+            if (_viewIds.Count > 0)
+                FireOrb(_viewIds.ToArray(), _times.ToArray());
+
+            if (full)
+            {
+                _nextPulse = Time.time + NetworkPulseInterval;
+                _pulsed.Clear();
+            }
+            foreach (FloatTarget target in _targets)
+                _pulsed.Add(target.Key);
+        }
+
+        // Borrow the staff's networked orb purely as a host for its area-effect RPC: spawn it out of
+        // sight, stop it flying, fire CreateAffectsRPC at our targets, then clean the orb up. The
+        // affects it spawns are independent objects that live out their own timer on each client.
+        private void FireOrb(int[] viewIds, float[] times)
+        {
+            if (string.IsNullOrEmpty(_orbResourcePath))
+                return;
+
+            var hidden = new Vector3(0f, -1000f, 0f);
+            GameObject orb = PhotonNetwork.Instantiate(_orbResourcePath, hidden, Quaternion.identity, 0);
+
+            var projectile = orb.GetComponent<SlowProjectile>();
+            if (projectile != null)
+                projectile.enabled = false;
+
+            var area = orb.GetComponentInChildren<SemiAreaOfEffect>(true);
+            if (area == null || area.photonView == null)
+            {
+                PhotonNetwork.Destroy(orb);
+                return;
+            }
+
+            area.photonView.RPC("CreateAffectsRPC", RpcTarget.All, viewIds, times, hidden, Vector3.up);
+            StartCoroutine(DestroyOrbLater(orb));
+        }
+
+        private IEnumerator DestroyOrbLater(GameObject orb)
+        {
+            yield return new WaitForSeconds(1f); // let the RPC reach everyone before removing it
+            if (orb != null)
+                PhotonNetwork.Destroy(orb);
         }
 
         private void ApplyFloat(FloatTarget target)
@@ -472,6 +563,7 @@ namespace ZeroGravityExtraction.Services
                     continue;
 
                 _affectPrefab = affectPrefab;
+                _orbResourcePath = staff.projectilePrefab?.ResourcePath; // networked spawn host
                 ZeroGravityExtraction.LogInfo($"Resolved zero-gravity effect from '{item!.name}'.");
                 return true;
             }
