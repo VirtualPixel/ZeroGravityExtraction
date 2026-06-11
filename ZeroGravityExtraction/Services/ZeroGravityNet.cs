@@ -6,7 +6,7 @@ namespace ZeroGravityExtraction.Services
     // Lives on PunManager's GameObject and rides its shared PhotonView. Two jobs:
     //  - The host tells joining players it's running the mod, so a client only ever builds a grab
     //    spot when the host will actually act on it. Nothing is sent toward an unmodded host, so
-    //    joining one stays completely silent — no spot, no traffic.
+    //    joining one stays completely silent: no spot, no traffic.
     //  - A client without host authority can ask the host to toggle a pad; only the host acts.
     public class ZeroGravityNet : MonoBehaviourPunCallbacks
     {

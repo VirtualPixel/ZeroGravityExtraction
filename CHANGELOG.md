@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- Multiplayer floats now go through the game's own networked area effect, so every client sees the sparkle and the float, not just the host's physics sync. Singleplayer keeps the smooth local affect.
+- The float service survives level changes cleanly now: per-level state resets when a new level spawns instead of trusting stale entries against recycled IDs.
+
 ## 1.0.0
 
 First release.
@@ -8,4 +13,4 @@ First release.
 - Floats valuables, items, weapons, Semibots and enemies, each with its own toggle.
 - Toggle a pad by grabbing the spot if you have the mod, or by poking it with something fast if you don't. The non-host button can be switched off, and the poke sensitivity has Low/Medium/High settings.
 - Vanilla+ mode: instead of floating the whole pad for free, power a zero-gravity zone with a deployed drone latched onto the pad. It drains the drone's battery while it runs.
-- Host-only install — the rest of the lobby sees the float whether or not they have the mod.
+- Host-only install. The rest of the lobby sees the float whether or not they have the mod.
