@@ -5,10 +5,10 @@ using ZeroGravityExtraction.Configuration;
 namespace ZeroGravityExtraction.Services
 {
     // Lives on the grab anchor. In button mode it toggles this pad's zero-gravity. Anyone, with
-    // or without the mod, can flip it by bonking the little sphere with a dead Semibot head.
+    // or without the mod, can flip it by touching the little sphere with a dead Semibot head.
     // Only heads count: early builds accepted any fast-moving object and pads kept flipping by
     // accident every time a tumble or a thrown valuable clipped the spot. A modded player can
-    // also just grab it. The host owns the toggle and detects bonks from synced positions.
+    // also just grab it. The host owns the toggle and detects touches from synced positions.
     public class PadAnchor : MonoBehaviour
     {
         public bool ZeroGravityOn;
@@ -66,8 +66,10 @@ namespace ZeroGravityExtraction.Services
         }
 
         // A tall thin column at the spot (so you don't have to land a precise throw on it).
-        // Only a dead Semibot head moving fast enough counts; anything-goes poking flipped
-        // pads by accident constantly (tumbles, thrown valuables, the cart clipping the spot).
+        // Only a dead Semibot head counts, and a touch is enough: the speed gate existed to
+        // filter accidental pokes from tumbles and thrown valuables, and head-only already
+        // does that. The enter-edge check plus the cooldown keeps a head resting on the spot
+        // from re-toggling until it leaves and comes back.
         private bool SomethingPoking()
         {
             float radius = AnchorSettings.Size;
@@ -78,10 +80,7 @@ namespace ZeroGravityExtraction.Services
                 if (hit.transform.IsChildOf(transform))
                     continue; // the anchor itself
                 Rigidbody? rb = hit.attachedRigidbody;
-                if (rb == null || rb.GetComponentInParent<PlayerDeathHead>() == null)
-                    continue;
-                float pokeSpeed = PluginConfig.PokeSpeedMetersPerSecond();
-                if (rb.velocity.sqrMagnitude > pokeSpeed * pokeSpeed)
+                if (rb != null && rb.GetComponentInParent<PlayerDeathHead>() != null)
                     return true;
             }
             return false;

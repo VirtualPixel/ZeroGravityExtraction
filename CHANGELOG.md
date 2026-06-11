@@ -2,7 +2,7 @@
 
 ## 1.1.0
 
-- The non-host button only answers to a dead Semibot head now. Anything-goes poking kept flipping pads by accident (tumbles, thrown valuables, the cart clipping the spot); a head bonk is deliberate, on-theme, and still works for completely unmodded lobbies.
+- The non-host button only answers to a dead Semibot head now, and a touch is enough (the Poke speed setting is gone). Anything-goes poking kept flipping pads by accident; a head on the switch is deliberate, on-theme, and still works for completely unmodded lobbies.
 - Multiplayer floats now go through the game's own networked area effect, so every client sees the sparkle and the float, not just the host's physics sync. Singleplayer keeps the smooth local affect.
 - The float service survives level changes cleanly now: per-level state resets when a new level spawns instead of trusting stale entries against recycled IDs.
 

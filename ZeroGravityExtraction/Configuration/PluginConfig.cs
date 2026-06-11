@@ -9,15 +9,6 @@ namespace ZeroGravityExtraction.Configuration
         Verbose = 2
     }
 
-    // How hard something has to hit the spot to flip the pad. Low trips on a gentle nudge,
-    // High needs a real throw; Medium is the sweet spot.
-    public enum PokeSpeedLevel
-    {
-        Low,
-        Medium,
-        High
-    }
-
     internal static class PluginConfig
     {
         public static ConfigEntry<bool> Enabled = null!;
@@ -30,7 +21,6 @@ namespace ZeroGravityExtraction.Configuration
         public static ConfigEntry<bool> FloatPlayers = null!;
         public static ConfigEntry<bool> FloatEnemies = null!;
 
-        public static ConfigEntry<PokeSpeedLevel> PokeSpeed = null!;
         public static ConfigEntry<VerbosityLevel> LoggingLevel = null!;
 
         public static void Init(ConfigFile config)
@@ -53,14 +43,7 @@ namespace ZeroGravityExtraction.Configuration
                 "General",
                 "Non-host button",
                 true,
-                "Flip a pad by bonking the spot with a dead Semibot head moving fast enough. Works for players without the mod. Turn it off to keep toggling to modded players grabbing the spot."
-            );
-
-            PokeSpeed = config.Bind(
-                "General",
-                "Poke speed",
-                PokeSpeedLevel.Medium,
-                "How hard you have to hit the spot to toggle it. Low trips on a gentle nudge; High needs a fast throw. Only matters with the non-host button on."
+                "Flip a pad by touching the spot with a dead Semibot head. Works for players without the mod. Turn it off to keep toggling to modded players grabbing the spot."
             );
 
             FloatValuables = config.Bind("What floats", "Valuables", true, "Float the loot you're extracting.");
@@ -77,15 +60,5 @@ namespace ZeroGravityExtraction.Configuration
             );
         }
 
-        // The poke level as a speed in m/s, the threshold a moving object must beat to flip a pad.
-        public static float PokeSpeedMetersPerSecond()
-        {
-            return PokeSpeed.Value switch
-            {
-                PokeSpeedLevel.Low => 2f,
-                PokeSpeedLevel.High => 7f,
-                _ => 4f
-            };
-        }
     }
 }
