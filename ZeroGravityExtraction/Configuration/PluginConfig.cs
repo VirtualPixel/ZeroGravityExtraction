@@ -36,7 +36,7 @@ namespace ZeroGravityExtraction.Configuration
                 "General",
                 "Vanilla+",
                 false,
-                "Off: the whole active pad is zero-gravity, toggled by poking the spot. On: only a drone latched onto the pad floats a zone there."
+                "Off: the whole active pad is zero-gravity, toggled at the spot. On: only a drone latched onto the pad floats a zone there."
             );
 
             NonHostButton = config.Bind(
