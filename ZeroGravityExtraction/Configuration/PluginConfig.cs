@@ -53,7 +53,7 @@ namespace ZeroGravityExtraction.Configuration
                 "General",
                 "Non-host button",
                 true,
-                "Let players without the mod flip a pad by poking the spot with something fast: a tumbling Semibot, a thrown valuable, a dead head. Turn it off to keep toggling to modded players grabbing the spot."
+                "Flip a pad by bonking the spot with a dead Semibot head moving fast enough. Works for players without the mod. Turn it off to keep toggling to modded players grabbing the spot."
             );
 
             PokeSpeed = config.Bind(

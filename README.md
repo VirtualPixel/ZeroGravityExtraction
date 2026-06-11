@@ -12,13 +12,13 @@ Anything standing in an active pad lifts off and drifts with the same shimmer th
 
 There's one small spot at the pad's grab point, and it takes two kinds of input:
 
-- **Poke it.** Hit the spot with something moving fast enough. Tumble into it, chuck a valuable at it, bonk it with a dead head. No mod required on your end, so this is how an unmodded lobby flips the switch. (You can turn this off in the config if you'd rather it not trip by accident.)
+- **Bonk it with a head.** Throw a dead Semibot head at the spot hard enough and the pad flips. Only heads count, so a stray tumble or a chucked valuable can't trip it by accident. No mod required on your end, so this is how an unmodded lobby flips the switch. (You can turn this off in the config if you'd rather keep it grab-only.)
 
 ![Flipping a pad by throwing a valuable at the spot, no mod needed](https://raw.githubusercontent.com/VirtualPixel/ZeroGravityExtraction/main/docs/poke-valuable.gif)
 
 - **Grab it.** If you've got the mod, that same spot reads as a button. Grab it the way you'd grab the extraction button and it toggles.
 
-How hard you have to hit it is up to you, see **Poke speed** below. Low trips on a nudge, High wants a real throw, Medium sits in between.
+How hard the head has to hit is up to you, see **Poke speed** below. Low trips on a nudge, High wants a real throw, Medium sits in between.
 
 ## Vanilla+
 
@@ -34,7 +34,7 @@ Five toggles, all on by default: Valuables, Items, Weapons, Players (Semibots) a
 
 - **Enabled**: master switch for the mod.
 - **Vanilla+**: off by default; on swaps the poke/grab pad for the drone-powered zone.
-- **Non-host button**: lets unmodded players flip a pad by poking the spot. On by default; turn it off to keep toggling to modded players grabbing it.
-- **Poke speed**: Low / Medium / High. How hard the spot has to be hit to toggle it. Medium by default.
+- **Non-host button**: lets anyone flip a pad by bonking the spot with a dead Semibot head. On by default; turn it off to keep toggling to modded players grabbing it.
+- **Poke speed**: Low / Medium / High. How hard the head has to hit the spot to toggle it. Medium by default.
 - **Valuables / Items / Weapons / Players / Enemies**: what gets lifted.
 - **LogLevel**: Off unless you're chasing a problem.

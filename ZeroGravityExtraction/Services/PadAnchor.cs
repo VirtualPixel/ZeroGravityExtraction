@@ -5,9 +5,10 @@ using ZeroGravityExtraction.Configuration;
 namespace ZeroGravityExtraction.Services
 {
     // Lives on the grab anchor. In button mode it toggles this pad's zero-gravity. Anyone, with
-    // or without the mod, can flip it by poking the little sphere with something physical: a
-    // tumbling player, a thrown body, a dead head, a chucked valuable. A modded player can also
-    // just grab it. The host owns the toggle and detects pokes from synced object positions.
+    // or without the mod, can flip it by bonking the little sphere with a dead Semibot head.
+    // Only heads count: early builds accepted any fast-moving object and pads kept flipping by
+    // accident every time a tumble or a thrown valuable clipped the spot. A modded player can
+    // also just grab it. The host owns the toggle and detects bonks from synced positions.
     public class PadAnchor : MonoBehaviour
     {
         public bool ZeroGravityOn;
@@ -64,8 +65,9 @@ namespace ZeroGravityExtraction.Services
             _wasPoked = poked;
         }
 
-        // A tall thin column at the spot (so you don't have to land a precise jump on it). Any
-        // moving physics object overlapping it counts; static geometry has no rigidbody.
+        // A tall thin column at the spot (so you don't have to land a precise throw on it).
+        // Only a dead Semibot head moving fast enough counts; anything-goes poking flipped
+        // pads by accident constantly (tumbles, thrown valuables, the cart clipping the spot).
         private bool SomethingPoking()
         {
             float radius = AnchorSettings.Size;
@@ -76,8 +78,10 @@ namespace ZeroGravityExtraction.Services
                 if (hit.transform.IsChildOf(transform))
                     continue; // the anchor itself
                 Rigidbody? rb = hit.attachedRigidbody;
+                if (rb == null || rb.GetComponentInParent<PlayerDeathHead>() == null)
+                    continue;
                 float pokeSpeed = PluginConfig.PokeSpeedMetersPerSecond();
-                if (rb != null && rb.velocity.sqrMagnitude > pokeSpeed * pokeSpeed)
+                if (rb.velocity.sqrMagnitude > pokeSpeed * pokeSpeed)
                     return true;
             }
             return false;
