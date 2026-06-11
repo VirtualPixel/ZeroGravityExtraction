@@ -53,7 +53,7 @@ namespace ZeroGravityExtraction.Configuration
                 "General",
                 "Non-host button",
                 true,
-                "Let players without the mod flip a pad by poking the spot with something fast — a tumbling Semibot, a thrown valuable, a dead head. Turn it off to keep toggling to modded players grabbing the spot."
+                "Let players without the mod flip a pad by poking the spot with something fast: a tumbling Semibot, a thrown valuable, a dead head. Turn it off to keep toggling to modded players grabbing the spot."
             );
 
             PokeSpeed = config.Bind(
@@ -77,7 +77,7 @@ namespace ZeroGravityExtraction.Configuration
             );
         }
 
-        // The poke level as a speed in m/s — the threshold a moving object must beat to flip a pad.
+        // The poke level as a speed in m/s, the threshold a moving object must beat to flip a pad.
         public static float PokeSpeedMetersPerSecond()
         {
             return PokeSpeed.Value switch

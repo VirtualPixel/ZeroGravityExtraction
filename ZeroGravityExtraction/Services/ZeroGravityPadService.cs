@@ -38,7 +38,7 @@ namespace ZeroGravityExtraction.Services
         internal static ZeroGravityPadService? Instance;
 
         // Set on a client when the host announces it's running the mod (see ZeroGravityNet). Until
-        // then a client stays hands-off — joining an unmodded host must not spawn a grab spot that
+        // then a client stays hands-off: joining an unmodded host must not spawn a grab spot that
         // looks interactive but does nothing. The host itself never needs it.
         internal static bool HostHasMod;
 
@@ -66,6 +66,27 @@ namespace ZeroGravityExtraction.Services
         {
             Instance = this;
             StartCoroutine(Loop());
+        }
+
+        private void OnDestroy()
+        {
+            // The service is DontDestroyOnLoad so this normally never runs, but if
+            // anything does tear us down, leave no orphan: clear the singleton and
+            // the creating patch's static so the next RoundDirector.Start rebuilds.
+            if (Instance == this) Instance = null;
+            Patches.RoundDirectorStartPatch.ServiceGone(this);
+        }
+
+        // Called by RoundDirectorStartPatch when a new level's RoundDirector spawns.
+        // The anchors and affects from the previous level died with their scene;
+        // their dictionary entries must not linger and match recycled instance IDs.
+        internal void ResetLevelState()
+        {
+            _anchors.Clear();
+            _activeAffects.Clear();
+            _pulsed.Clear();
+            _nextPulse = 0f;
+            _anchorsFailed = false;
         }
 
         private IEnumerator Loop()
@@ -110,7 +131,7 @@ namespace ZeroGravityExtraction.Services
 
             if (SemiFunc.IsMultiplayer())
             {
-                // Spawn the affects on every client — modded or not — through the game's own
+                // Spawn the affects on every client, modded or not, through the game's own
                 // networked area effect, so everyone sees the sparkle and float.
                 NetworkPulse();
             }
@@ -348,7 +369,7 @@ namespace ZeroGravityExtraction.Services
         }
 
         // A pad is powered only while a switched-on zero-gravity drone has actually latched onto
-        // this pad's anchor (the grab point) — not merely sitting in the area. The drone drains
+        // this pad's anchor (the grab point), not merely sitting in the area. The drone drains
         // itself at its normal rate while attached, so we don't touch its battery.
         private bool IsPadPowered(ExtractionPoint point)
         {
@@ -443,7 +464,7 @@ namespace ZeroGravityExtraction.Services
                 if (target.ViewId == 0)
                     continue;
                 if (!full && _pulsed.Contains(target.Key))
-                    continue; // already floating — leave it be until the next full refresh
+                    continue; // already floating, leave it be until the next full refresh
                 _viewIds.Add(target.ViewId);
                 _times.Add(AffectTime);
             }
@@ -496,7 +517,7 @@ namespace ZeroGravityExtraction.Services
         private void ApplyFloat(FloatTarget target)
         {
             // One staff affect per target, kept alive for the sparkle + zero-g. Passing the avatar
-            // (null for objects/enemies) lets the affect run its full player handling — tumble,
+            // (null for objects/enemies) lets the affect run its full player handling: tumble,
             // wings and the input-driven drift that lets a floating Semibot still steer itself.
             // Its particles are set to not auto-destroy, so it survives between ticks.
             if (target.PhysObject == null)

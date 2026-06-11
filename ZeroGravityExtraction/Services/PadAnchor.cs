@@ -5,7 +5,7 @@ using ZeroGravityExtraction.Configuration;
 namespace ZeroGravityExtraction.Services
 {
     // Lives on the grab anchor. In button mode it toggles this pad's zero-gravity. Anyone, with
-    // or without the mod, can flip it by poking the little sphere with something physical — a
+    // or without the mod, can flip it by poking the little sphere with something physical: a
     // tumbling player, a thrown body, a dead head, a chucked valuable. A modded player can also
     // just grab it. The host owns the toggle and detects pokes from synced object positions.
     public class PadAnchor : MonoBehaviour
@@ -42,7 +42,7 @@ namespace ZeroGravityExtraction.Services
                 _wasGrabbed = grabbed;
             }
 
-            // Anyone (no mod needed): the host flips it when something pokes the spot — unless the
+            // Anyone (no mod needed): the host flips it when something pokes the spot, unless the
             // non-host button is switched off, which leaves toggling to modded players grabbing it.
             if (SemiFunc.IsMasterClientOrSingleplayer() && PluginConfig.NonHostButton.Value)
                 PokeCheck();
