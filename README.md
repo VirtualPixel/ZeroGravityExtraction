@@ -1,5 +1,7 @@
 # ZeroGravityExtraction
 
+*Zero-gravity extraction pads for R.E.P.O. Flip a pad and your whole haul floats up the chute, so you stack loot vertically instead of fighting for floor space. Host-only, the rest of the lobby needs nothing.*
+
 Extraction points are cramped. You've got a pile of loot to hand in and a tiny pad to balance it on, and half of it tumbles off while you're wrestling the next valuable into place. This mod hands you the rest of the room: flip a pad to zero gravity and your haul floats straight up the extraction chute, so you stack it *vertically* instead of fighting over floor space.
 
 Anything standing in an active pad lifts off and drifts with the same shimmer the zero-gravity staff leaves behind: loot, props, Semibots, enemies, all of it. Step out of the pad and it settles back down.
@@ -13,12 +15,9 @@ Anything standing in an active pad lifts off and drifts with the same shimmer th
 There's one small spot at the pad's grab point, and it takes two kinds of input:
 
 - **Touch it with a head.** Hold or toss a dead Semibot head onto the spot and the pad flips. Only heads count, so a stray tumble or a chucked valuable can't trip it by accident. No mod required on your end, so this is how an unmodded lobby flips the switch. (You can turn this off in the config if you'd rather keep it grab-only.)
-
-![Flipping a pad by setting a dead Semibot head on the spot, no mod needed](https://raw.githubusercontent.com/VirtualPixel/ZeroGravityExtraction/main/docs/touch-deadhead.gif)
-
 - **Grab it.** If you've got the mod, that same spot reads as a button. Grab it the way you'd grab the extraction button and it toggles.
 
-The head is the key; carry it to the switch or throw it. Low trips on a nudge, High wants a real throw, Medium sits in between.
+The head is the key: carry it to the switch or toss it onto the spot, and a touch is enough.
 
 ## Vanilla+
 
