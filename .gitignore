@@ -9,3 +9,5 @@ BuildZip/*.zip
 
 # Generated at build from the csproj version
 ZeroGravityExtraction/BuildInfo.g.cs
+
+graphify-out/
