@@ -535,6 +535,8 @@ namespace ZeroGravityExtraction.Services
 
             var hidden = new Vector3(0f, -1000f, 0f);
             GameObject orb = PhotonNetwork.Instantiate(_orbResourcePath, hidden, Quaternion.identity, 0);
+            if (orb == null)
+                return; // PUN logs its own error and hands back null when the pool can't find the path
 
             var projectile = orb.GetComponent<SlowProjectile>();
             if (projectile != null)
