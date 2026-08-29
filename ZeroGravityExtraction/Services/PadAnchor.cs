@@ -18,6 +18,10 @@ namespace ZeroGravityExtraction.Services
 
         private const float ToggleCooldown = 0.5f;
 
+        // Shared scratch for the per-frame overlap so the host doesn't allocate an array per pad
+        // per frame. The column is thin; 32 covers a pile of loot with room to spare.
+        private static readonly Collider[] PokeHits = new Collider[32];
+
         private StaticGrabObject? _staticGrab;
         private bool _wasGrabbed;
         private bool _wasPoked;
@@ -83,8 +87,10 @@ namespace ZeroGravityExtraction.Services
             float radius = AnchorSettings.Size;
             Vector3 top = transform.position + Vector3.up * (AnchorSettings.PokeHeight * 0.5f);
             Vector3 bottom = transform.position - Vector3.up * (AnchorSettings.PokeHeight * 0.5f);
-            foreach (Collider hit in Physics.OverlapCapsule(top, bottom, radius, ~0, QueryTriggerInteraction.Collide))
+            int count = Physics.OverlapCapsuleNonAlloc(top, bottom, radius, PokeHits, ~0, QueryTriggerInteraction.Collide);
+            for (int i = 0; i < count; i++)
             {
+                Collider hit = PokeHits[i];
                 if (hit.transform.IsChildOf(transform))
                     continue; // the anchor itself
                 Rigidbody? rb = hit.attachedRigidbody;
