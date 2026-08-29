@@ -19,15 +19,26 @@ namespace ZeroGravityExtraction.Services
         private const float ToggleCooldown = 0.5f;
 
         // Shared scratch for the per-frame overlap so the host doesn't allocate an array per pad
-        // per frame. The column is thin; 32 covers a pile of loot with room to spare.
-        private static readonly Collider[] PokeHits = new Collider[32];
+        // per frame. Only phys-grab layers are swept now, so 64 is far more than a stacked haul.
+        private static readonly Collider[] PokeHits = new Collider[64];
+
+        // A dead head is a phys grab object, and this is the mask the game's own searches for them
+        // use (SemiFunc.PhysObjectsInRange, EnemyGrounded). Sweeping every layer instead meant the
+        // buffer filled with the platform, the room volume and the tube before it ever reached a
+        // head sitting on top of a pile of loot, which is exactly where the pile goes on this mod.
+        private static int _pokeMask;
 
         private StaticGrabObject? _staticGrab;
         private bool _wasGrabbed;
         private bool _wasPoked;
         private float _cooldownTimer;
 
-        private void Awake() => _staticGrab = GetComponent<StaticGrabObject>();
+        private void Awake()
+        {
+            _staticGrab = GetComponent<StaticGrabObject>();
+            if (_pokeMask == 0)
+                _pokeMask = LayerMask.GetMask("PhysGrabObject", "PhysGrabObjectHinge", "PhysGrabObjectCart");
+        }
 
         private void Update()
         {
@@ -87,7 +98,7 @@ namespace ZeroGravityExtraction.Services
             float radius = AnchorSettings.Size;
             Vector3 top = transform.position + Vector3.up * (AnchorSettings.PokeHeight * 0.5f);
             Vector3 bottom = transform.position - Vector3.up * (AnchorSettings.PokeHeight * 0.5f);
-            int count = Physics.OverlapCapsuleNonAlloc(top, bottom, radius, PokeHits, ~0, QueryTriggerInteraction.Collide);
+            int count = Physics.OverlapCapsuleNonAlloc(top, bottom, radius, PokeHits, _pokeMask, QueryTriggerInteraction.Collide);
             for (int i = 0; i < count; i++)
             {
                 Collider hit = PokeHits[i];
