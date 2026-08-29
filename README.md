@@ -36,3 +36,14 @@ Five toggles, all on by default: Valuables, Items, Weapons, Players (Semibots) a
 - **Non-host button**: lets anyone flip a pad by touching the spot with a dead Semibot head. On by default; turn it off to keep toggling to modded players grabbing it.
 - **Valuables / Items / Weapons / Players / Enemies**: what gets lifted.
 - **LogLevel**: Off unless you're chasing a problem.
+
+## Contact
+
+| Purpose | Where |
+|---|---|
+| Bug reports and suggestions | [GitHub Issues](https://github.com/VirtualPixel/ZeroGravityExtraction/issues) |
+| Questions, test builds, or just hanging out | [Vippy's Discord](https://discord.gg/kKqhck2NrP) |
+| R.E.P.O. modding in general | [R.E.P.O. Modding Server](https://discord.gg/9fDzZ9sk95) |
+
+Everything I make stays free. If one of these mods made your runs better and you feel like
+saying thanks, there is a [Ko-fi](https://ko-fi.com/vippydev).

@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Modded clients learn the host runs the mod from a room property instead of a one-shot RPC sent while they're still loading, so a late joiner always gets their grab spot.
+- Every toggle path (head touch, grab, client request) shares one cooldown. A client spamming toggle requests can't machine-gun the drone sound any more.
+- Flipping Enabled off mid-run now stops the float and removes the grab spots instead of leaving a pad floating until the level ends.
+- The staff resolver ranks candidates: the game's own staff wins, a look-alike registered through REPOLib only fills in when no vanilla staff is there. Bundle-only orbs are still skipped.
+- The head-touch check no longer allocates every frame on the host.
+
 ## 1.1.1
 
 - Compatibility fix for mods that add their own zero-gravity item. The float now always locks onto the vanilla staff. REPO_JP-DroneToOrbItem carries the same effect chain but ships its orb in an asset bundle, and if the resolver grabbed that instead of the staff the multiplayer float came back empty, because that orb can't be network-spawned the way the staff's can. The resolver skips any non-Resources look-alike now, so the two mods run together without a third-party patch.
