@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1
+
+- Compatibility fix for mods that add their own zero-gravity item. The float now always locks onto the vanilla staff. REPO_JP-DroneToOrbItem carries the same effect chain but ships its orb in an asset bundle, and if the resolver grabbed that instead of the staff the multiplayer float came back empty, because that orb can't be network-spawned the way the staff's can. The resolver skips any non-Resources look-alike now, so the two mods run together without a third-party patch.
+
 ## 1.1.0
 
 - The non-host button only answers to a dead Semibot head now, and a touch is enough (the Poke speed setting is gone). Anything-goes poking kept flipping pads by accident; a head on the switch is deliberate, on-theme, and still works for completely unmodded lobbies.

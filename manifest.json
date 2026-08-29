@@ -1,6 +1,6 @@
 {
   "name": "ZeroGravityExtraction",
-  "version_number": "1.1.0",
+  "version_number": "1.1.1",
   "website_url": "https://github.com/VirtualPixel/ZeroGravityExtraction",
   "description": "Zero-gravity extraction pads for R.E.P.O. Flip a pad and your loot floats up the chute, so you stack the haul vertically instead of cramming the floor. Valuables, items, weapons, Semibots and enemies all lift off. Host-only.",
   "dependencies": ["BepInEx-BepInExPack-5.4.2305"]
