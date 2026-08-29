@@ -54,6 +54,7 @@ namespace ZeroGravityExtraction.Services
         private readonly List<int> _stale = new();
         private readonly List<FloatTarget> _targets = new();
         private readonly Dictionary<int, GameObject> _anchors = new();
+        private readonly HashSet<int> _anchorsWanted = new();
         private readonly Dictionary<int, SemiAffect> _activeAffects = new();
 
         // Networked-pulse state (multiplayer only). Re-fire the area effect just before the last
@@ -85,6 +86,7 @@ namespace ZeroGravityExtraction.Services
         internal void ResetLevelState()
         {
             _anchors.Clear();
+            _anchorsWanted.Clear();
             _activeAffects.Clear();
             _pulsed.Clear();
             _nextPulse = 0f;
@@ -122,6 +124,8 @@ namespace ZeroGravityExtraction.Services
                 StampRoom(true);
             if (host || RoomStamped())
                 EnsureAnchors();
+            else
+                DropAnchors(null); // the host cleared the stamp, so our grab spots do nothing now
 
             // Only the host runs the float and owns the toggle state. The host simulates physics,
             // so the lifting/tumbling syncs to everyone; the sparkle shows on the host's screen.
@@ -168,10 +172,7 @@ namespace ZeroGravityExtraction.Services
                 return;
             _seen.Clear();
             PruneLeftBehind();
-            foreach (GameObject anchor in _anchors.Values)
-                if (anchor != null)
-                    Object.Destroy(anchor);
-            _anchors.Clear();
+            DropAnchors(null);
             _pulsed.Clear();
             ZeroGravityExtraction.LogInfo("Switched off: anchors and affects torn down.");
         }
@@ -299,15 +300,41 @@ namespace ZeroGravityExtraction.Services
             }
         }
 
-        // Create the grab anchor on every active pad, in either mode (drone target / button).
+        // Create the grab anchor on every active pad, in either mode (drone target / button), and
+        // take the spot back off any pad that has stopped being active.
         private void EnsureAnchors()
         {
+            _anchorsWanted.Clear();
             foreach (GameObject pointObject in RoundDirector.instance.extractionPointList)
             {
                 ExtractionPoint? point = ActivePoint(pointObject);
-                if (point != null)
-                    EnsureAnchor(point);
+                if (point == null)
+                    continue;
+                _anchorsWanted.Add(point.GetInstanceID());
+                EnsureAnchor(point);
             }
+            DropAnchors(_anchorsWanted);
+        }
+
+        // A finished extraction switches its room volume off, which is how ActivePoint stops
+        // returning that pad. Its grab spot has to go with it: left standing it still reads as a
+        // button, still answers a head touch and still plays the drone sound, on a pad that can't
+        // float anything any more. Pass null to take every spot down.
+        private void DropAnchors(HashSet<int>? keep)
+        {
+            if (_anchors.Count == 0)
+                return;
+            _stale.Clear();
+            foreach (KeyValuePair<int, GameObject> entry in _anchors)
+            {
+                if (keep != null && keep.Contains(entry.Key))
+                    continue;
+                if (entry.Value != null)
+                    Object.Destroy(entry.Value);
+                _stale.Add(entry.Key);
+            }
+            foreach (int key in _stale)
+                _anchors.Remove(key);
         }
 
         // Make every active zero-gravity drone willing to grab non-valuables, so when one is
