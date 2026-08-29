@@ -6,7 +6,11 @@
 - Every toggle path (head touch, grab, client request) shares one cooldown. A client spamming toggle requests can't machine-gun the drone sound any more.
 - Flipping Enabled off mid-run now stops the float and removes the grab spots instead of leaving a pad floating until the level ends.
 - The staff resolver ranks candidates: the game's own staff wins, a look-alike registered through REPOLib only fills in when no vanilla staff is there. Bundle-only orbs are still skipped.
-- The head-touch check no longer allocates every frame on the host.
+- Pads stay out of the shop. The till is an extraction point like any other, so it was getting a grab spot and your shopping could be flipped to zero gravity mid-purchase.
+- A finished pad hands its grab spot back. The spot used to stay behind for the rest of the level, still reading as a button and still playing the drone sound on a pad that couldn't float anything.
+- Grabbing the spot no longer puts "Illegal view ID: 0" in everyone's console. It's built locally on each client, so it has no networked view to send the game's grab calls through, and it doesn't need one.
+- A zero-gravity drone gets its own targeting back when it's packed up. Vanilla+ left it hunting non-valuables for the rest of the run, even after you turned Vanilla+ off.
+- The head-touch check no longer allocates every frame on the host, and it sweeps the phys-grab layers instead of every layer in the level, so a head landing on top of a big stack can't get lost behind the platform and the room volume.
 
 ## 1.1.1
 
