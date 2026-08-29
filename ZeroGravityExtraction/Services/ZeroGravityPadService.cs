@@ -607,13 +607,16 @@ namespace ZeroGravityExtraction.Services
         // item -> staff -> launched orb -> the area effect that carries the floating affect.
         // The staff only has to exist in the item list; nobody needs to own it.
         //
-        // Take only the vanilla staff. Its orb is a plain Resources prefab, which is exactly what
-        // FireOrb hands to PhotonNetwork.Instantiate (the same call the staff itself makes in
-        // ItemStaffZeroGravity.CastSpell). A modded item can carry the same component chain but ship
-        // its orb in an AssetBundle (e.g. REPO_JP-DroneToOrbItem); that path isn't Resources-loadable,
-        // so the networked spawn comes back null and the multiplayer float dies. Iteration order over
-        // a modded itemDictionary isn't fixed, so requiring a Resources-backed orb is what keeps us
-        // locked onto the real staff instead of whichever look-alike happened to come first.
+        // Other mods can register items that carry the same component chain, and iteration order
+        // over a modded itemDictionary isn't fixed, so the pick is ranked rather than first-wins,
+        // and never by name. FireOrb hands the orb's path to PhotonNetwork.Instantiate, the same
+        // call the staff itself makes in ItemStaffZeroGravity.CastSpell, and MultiplayerPool resolves
+        // that path from its cache, a loaded AssetBundle, or Resources. So:
+        //  - a bundle-backed orb (Bundle set) or one with no path is skipped outright: the pool can
+        //    only find it if the bundle happens to be loaded, and the affect chain is theirs anyway;
+        //  - an orb that Resources.Load answers for is the vanilla staff's. Taken on sight;
+        //  - a pool-registered orb (REPOLib NetworkPrefabs writes the pool path into the PrefabRef
+        //    with no bundle) is spawnable, so it's kept as a fallback if no vanilla one turns up.
         private bool TryResolveEffect()
         {
             StatsManager stats = StatsManager.instance;
@@ -621,7 +624,10 @@ namespace ZeroGravityExtraction.Services
                 return false; // items load at run start; keep trying until they're there
 
             bool sawStaff = false;
-            int lookAlikesSkipped = 0;
+            int skipped = 0;
+            Item? fallbackItem = null;
+            GameObject? fallbackAffect = null;
+            string? fallbackPath = null;
             foreach (Item item in stats.itemDictionary.Values)
             {
                 GameObject? itemPrefab = item != null ? item.prefab?.Prefab : null;
@@ -631,11 +637,9 @@ namespace ZeroGravityExtraction.Services
 
                 sawStaff = true;
                 PrefabRef? projectile = staff.projectilePrefab;
-                // Resources-backed only: an AssetBundle orb (Bundle set) or one with no resource path
-                // can't be network-spawned by FireOrb, so it's never the staff we want.
                 if (projectile == null || projectile.Bundle != null || !projectile.IsValid())
                 {
-                    lookAlikesSkipped++;
+                    skipped++;
                     continue;
                 }
 
@@ -645,12 +649,23 @@ namespace ZeroGravityExtraction.Services
                 if (affectPrefab == null || affectPrefab.GetComponentInChildren<SemiAffectZeroGravity>(true) == null)
                     continue;
 
-                _affectPrefab = affectPrefab;
-                _orbResourcePath = projectile.ResourcePath; // Resources path, network-spawnable
-                if (lookAlikesSkipped > 0)
-                    ZeroGravityExtraction.LogInfo($"Resolved zero-gravity effect from '{item!.name}' (skipped {lookAlikesSkipped} non-Resources look-alike staff(s)).");
-                else
-                    ZeroGravityExtraction.LogInfo($"Resolved zero-gravity effect from '{item!.name}'.");
+                string path = projectile.ResourcePath;
+                if (Resources.Load<GameObject>(path) != null)
+                {
+                    Adopt(item!, affectPrefab, path, skipped, "vanilla");
+                    return true;
+                }
+                if (fallbackItem == null)
+                {
+                    fallbackItem = item;
+                    fallbackAffect = affectPrefab;
+                    fallbackPath = path;
+                }
+            }
+
+            if (fallbackItem != null)
+            {
+                Adopt(fallbackItem, fallbackAffect!, fallbackPath!, skipped, "pool-registered, no vanilla staff found");
                 return true;
             }
 
@@ -660,9 +675,16 @@ namespace ZeroGravityExtraction.Services
             {
                 _resolveFailed = true;
                 ZeroGravityExtraction.Logger.LogWarning(
-                    $"Zero-gravity staff effect not found (scanned {stats.itemDictionary.Count} items, staff present: {sawStaff}, non-Resources look-alikes skipped: {lookAlikesSkipped}); floating disabled.");
+                    $"Zero-gravity staff effect not found (scanned {stats.itemDictionary.Count} items, staff present: {sawStaff}, bundle look-alikes skipped: {skipped}); floating disabled.");
             }
             return false;
+        }
+
+        private void Adopt(Item item, GameObject affectPrefab, string orbPath, int skipped, string how)
+        {
+            _affectPrefab = affectPrefab;
+            _orbResourcePath = orbPath;
+            ZeroGravityExtraction.LogInfo($"Resolved zero-gravity effect from '{item.name}' ({how}; bundle look-alikes skipped: {skipped}).");
         }
     }
 }
