@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using Photon.Pun;
+using Photon.Realtime;
 using UnityEngine;
 using ZeroGravityExtraction.Configuration;
 
@@ -37,10 +38,11 @@ namespace ZeroGravityExtraction.Services
 
         internal static ZeroGravityPadService? Instance;
 
-        // Set on a client when the host announces it's running the mod (see ZeroGravityNet). Until
-        // then a client stays hands-off: joining an unmodded host must not spawn a grab spot that
-        // looks interactive but does nothing. The host itself never needs it.
-        internal static bool HostHasMod;
+        // Room property the host stamps once it's running. A client stays hands-off until it sees
+        // it: joining an unmodded host must not spawn a grab spot that looks interactive but does
+        // nothing. Photon hands room properties to every client on join and on change, so a late
+        // joiner gets it no matter which scene they're loading through, and it dies with the room.
+        private const string RoomKey = "zge_host";
 
         private GameObject? _affectPrefab;
         private string? _orbResourcePath;
@@ -107,10 +109,12 @@ namespace ZeroGravityExtraction.Services
                 return;
 
             // Build anchors only where they'll do something: when we're the host, or when the host
-            // has announced the mod. A client in an unmodded host's game must not get a grab spot
+            // has stamped the room. A client in an unmodded host's game must not get a grab spot
             // it can poke or grab to no effect.
             bool host = SemiFunc.IsMasterClientOrSingleplayer();
-            if (host || HostHasMod)
+            if (host)
+                StampRoom(true);
+            if (host || RoomStamped())
                 EnsureAnchors();
 
             // Only the host runs the float and owns the toggle state. The host simulates physics,
@@ -144,6 +148,26 @@ namespace ZeroGravityExtraction.Services
                     ApplyFloat(target);
                 PruneLeftBehind();
             }
+        }
+
+        // Host side: write (or clear) the presence flag on the room. Cheap to call every tick,
+        // it's a dictionary lookup unless something actually changed.
+        private static void StampRoom(bool present)
+        {
+            if (!SemiFunc.IsMultiplayer())
+                return;
+            Room? room = PhotonNetwork.CurrentRoom;
+            if (room == null || room.CustomProperties.ContainsKey(RoomKey) == present)
+                return;
+            room.SetCustomProperties(new ExitGames.Client.Photon.Hashtable { { RoomKey, present ? BuildInfo.Version : null } });
+            ZeroGravityExtraction.LogVerbose(present ? "Room stamped: host runs the mod." : "Room stamp cleared.");
+        }
+
+        // Client side: has the host stamped this room?
+        private static bool RoomStamped()
+        {
+            Room? room = PhotonNetwork.CurrentRoom;
+            return room != null && room.CustomProperties.ContainsKey(RoomKey);
         }
 
         // Vanilla+ mode: each active pad floats a tall column at its centre, but only while a
