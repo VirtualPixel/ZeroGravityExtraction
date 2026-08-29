@@ -16,17 +16,20 @@ namespace ZeroGravityExtraction.Services
         public int PadViewId;
         public ExtractionPoint? Point;
 
-        private const float PokeCooldown = 0.5f;
+        private const float ToggleCooldown = 0.5f;
 
         private StaticGrabObject? _staticGrab;
         private bool _wasGrabbed;
         private bool _wasPoked;
-        private float _pokeCooldownTimer;
+        private float _cooldownTimer;
 
         private void Awake() => _staticGrab = GetComponent<StaticGrabObject>();
 
         private void Update()
         {
+            if (_cooldownTimer > 0f)
+                _cooldownTimer -= Time.deltaTime;
+
             if (!ButtonMode)
             {
                 _wasGrabbed = false;
@@ -49,19 +52,24 @@ namespace ZeroGravityExtraction.Services
                 PokeCheck();
         }
 
+        // Every flip lands here, whatever asked for it: a head touch, a modded grab, or a client's
+        // request over the wire. One cooldown covers all of them, so a spammed request can't
+        // machine-gun the toggle sound any more than a head resting on the spot can. Host only.
+        internal void Toggle(string source)
+        {
+            if (_cooldownTimer > 0f)
+                return;
+            ZeroGravityOn = !ZeroGravityOn;
+            _cooldownTimer = ToggleCooldown;
+            ZeroGravityExtraction.LogInfo($"Pad zero-gravity toggled {(ZeroGravityOn ? "on" : "off")} ({source}).");
+            ZeroGravityPadService.Instance?.PlayToggleSound(ZeroGravityOn, Point!);
+        }
+
         private void PokeCheck()
         {
-            if (_pokeCooldownTimer > 0f)
-                _pokeCooldownTimer -= Time.deltaTime;
-
             bool poked = SomethingPoking();
-            if (poked && !_wasPoked && _pokeCooldownTimer <= 0f)
-            {
-                ZeroGravityOn = !ZeroGravityOn;
-                _pokeCooldownTimer = PokeCooldown;
-                ZeroGravityExtraction.LogInfo($"Pad zero-gravity toggled {(ZeroGravityOn ? "on" : "off")} (poked).");
-                ZeroGravityPadService.Instance?.PlayToggleSound(ZeroGravityOn, Point!);
-            }
+            if (poked && !_wasPoked)
+                Toggle("head");
             _wasPoked = poked;
         }
 
@@ -89,15 +97,9 @@ namespace ZeroGravityExtraction.Services
         private void GrabToggle()
         {
             if (SemiFunc.IsMasterClientOrSingleplayer())
-            {
-                ZeroGravityOn = !ZeroGravityOn;
-                ZeroGravityExtraction.LogInfo($"Pad zero-gravity toggled {(ZeroGravityOn ? "on" : "off")}.");
-                ZeroGravityPadService.Instance?.PlayToggleSound(ZeroGravityOn, Point!);
-            }
+                Toggle("grab");
             else if (PunManager.instance != null && PadViewId != 0)
-            {
                 PunManager.instance.photonView.RPC("ZGE_TogglePad", RpcTarget.MasterClient, PadViewId);
-            }
         }
     }
 }

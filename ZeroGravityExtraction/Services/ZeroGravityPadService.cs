@@ -218,11 +218,8 @@ namespace ZeroGravityExtraction.Services
             if (!_anchors.TryGetValue(point.GetInstanceID(), out GameObject anchor) || anchor == null)
                 return;
             var padAnchor = anchor.GetComponent<PadAnchor>();
-            if (padAnchor == null)
-                return;
-            padAnchor.ZeroGravityOn = !padAnchor.ZeroGravityOn;
-            ZeroGravityExtraction.LogInfo($"Pad zero-gravity toggled {(padAnchor.ZeroGravityOn ? "on" : "off")} (remote).");
-            PlayToggleSound(padAnchor.ZeroGravityOn, point);
+            if (padAnchor != null)
+                padAnchor.Toggle("remote");
         }
 
         // The zero-gravity drone's own power on/off sounds, played through the game's audio so they
