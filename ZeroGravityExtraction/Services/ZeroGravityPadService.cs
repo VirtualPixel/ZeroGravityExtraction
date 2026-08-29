@@ -65,6 +65,7 @@ namespace ZeroGravityExtraction.Services
         // batch lapses; _pulsed tracks who's currently covered so newcomers fire right away.
         private const float NetworkPulseInterval = AffectTime * 2f - 0.5f;
         private float _nextPulse;
+        private int _playerCount;
         private readonly HashSet<int> _pulsed = new();
         private readonly List<int> _viewIds = new();
         private readonly List<float> _times = new();
@@ -95,6 +96,7 @@ namespace ZeroGravityExtraction.Services
             _dronesEncouraged.Clear(); // last level's drones went with the scene
             _pulsed.Clear();
             _nextPulse = 0f;
+            _playerCount = 0;
             _anchorsFailed = false;
         }
 
@@ -568,6 +570,16 @@ namespace ZeroGravityExtraction.Services
         // affect only newcomers so a freshly-arrived object doesn't hang unfloated until the cycle.
         private void NetworkPulse()
         {
+            // Someone who joined mid-float missed the last batch: CreateAffectsRPC isn't buffered,
+            // so they'd watch a pad's worth of loot hang in the air with no sparkle on it until the
+            // cycle came round. A change in the headcount forces the next pulse to be a full one.
+            int players = PhotonNetwork.CurrentRoom != null ? PhotonNetwork.CurrentRoom.PlayerCount : 0;
+            if (players != _playerCount)
+            {
+                _playerCount = players;
+                _nextPulse = 0f;
+            }
+
             if (_targets.Count == 0)
             {
                 _pulsed.Clear();
