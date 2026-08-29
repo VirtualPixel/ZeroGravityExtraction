@@ -57,6 +57,10 @@ namespace ZeroGravityExtraction.Services
         private readonly HashSet<int> _anchorsWanted = new();
         private readonly Dictionary<int, SemiAffect> _activeAffects = new();
 
+        // Drones we switched over to grabbing non-valuables, holding what each had before.
+        private readonly Dictionary<ItemDrone, bool> _dronesEncouraged = new();
+        private readonly List<ItemDrone> _dronesToRelease = new();
+
         // Networked-pulse state (multiplayer only). Re-fire the area effect just before the last
         // batch lapses; _pulsed tracks who's currently covered so newcomers fire right away.
         private const float NetworkPulseInterval = AffectTime * 2f - 0.5f;
@@ -88,6 +92,7 @@ namespace ZeroGravityExtraction.Services
             _anchors.Clear();
             _anchorsWanted.Clear();
             _activeAffects.Clear();
+            _dronesEncouraged.Clear(); // last level's drones went with the scene
             _pulsed.Clear();
             _nextPulse = 0f;
             _anchorsFailed = false;
@@ -139,9 +144,14 @@ namespace ZeroGravityExtraction.Services
             _targets.Clear();
             _seen.Clear();
             if (PluginConfig.VanillaPlus.Value)
+            {
                 CollectDroneZoneTargets();
+            }
             else
+            {
                 CollectButtonToggledTargets();
+                ReleaseDrones(keepDeployed: false); // Vanilla+ went off mid-run
+            }
 
             if (SemiFunc.IsMultiplayer())
             {
@@ -173,6 +183,7 @@ namespace ZeroGravityExtraction.Services
             _seen.Clear();
             PruneLeftBehind();
             DropAnchors(null);
+            ReleaseDrones(keepDeployed: false);
             _pulsed.Clear();
             ZeroGravityExtraction.LogInfo("Switched off: anchors and affects torn down.");
         }
@@ -337,15 +348,48 @@ namespace ZeroGravityExtraction.Services
                 _anchors.Remove(key);
         }
 
-        // Make every active zero-gravity drone willing to grab non-valuables, so when one is
-        // deployed on a pad its own search latches onto the invisible anchor sitting there.
-        private static void EncourageDronesToGrabAnchors()
+        // Make every deployed zero-gravity drone willing to grab non-valuables, so its own search
+        // latches onto the invisible anchor sitting on the pad. Whatever the drone had that set to
+        // is remembered and handed back when it's packed up again: leaving it flipped meant a drone
+        // that had been out once kept passing over loot for the rest of the run.
+        private void EncourageDronesToGrabAnchors()
         {
             foreach (ItemDrone drone in ItemDrone.activeDrones)
             {
-                if (drone != null && drone.itemActivated && drone.GetComponent<ItemDroneZeroGravity>() != null)
-                    drone.targetNonValuables = true;
+                if (drone == null || !drone.itemActivated || drone.GetComponent<ItemDroneZeroGravity>() == null)
+                    continue;
+                if (_dronesEncouraged.ContainsKey(drone))
+                    continue;
+                _dronesEncouraged[drone] = drone.targetNonValuables;
+                drone.targetNonValuables = true;
             }
+
+            ReleaseDrones(keepDeployed: true);
+        }
+
+        // Put targeting back the way we found it. With keepDeployed the drones that are still
+        // switched on and out keep ours; without it every drone we touched gets its own back.
+        private void ReleaseDrones(bool keepDeployed)
+        {
+            if (_dronesEncouraged.Count == 0)
+                return;
+            _dronesToRelease.Clear();
+            foreach (KeyValuePair<ItemDrone, bool> entry in _dronesEncouraged)
+            {
+                ItemDrone drone = entry.Key;
+                if (keepDeployed && StillDeployed(drone))
+                    continue;
+                _dronesToRelease.Add(drone);
+                if (drone != null)
+                    drone.targetNonValuables = entry.Value;
+            }
+            foreach (ItemDrone drone in _dronesToRelease)
+                _dronesEncouraged.Remove(drone);
+        }
+
+        private static bool StillDeployed(ItemDrone drone)
+        {
+            return drone != null && drone.itemActivated && ItemDrone.activeDrones.Contains(drone);
         }
 
         // A tiny, invisible, immovable object pinned at the pad's grab spot. It carries exactly
