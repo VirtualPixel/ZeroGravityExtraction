@@ -104,7 +104,10 @@ namespace ZeroGravityExtraction.Services
         private void Tick()
         {
             if (!PluginConfig.Enabled.Value)
+            {
+                SwitchOff();
                 return;
+            }
             if (RoundDirector.instance == null)
                 return;
 
@@ -148,6 +151,26 @@ namespace ZeroGravityExtraction.Services
                     ApplyFloat(target);
                 PruneLeftBehind();
             }
+        }
+
+        // The master switch flipped off mid-run has to actually stop things. Singleplayer affects
+        // are kept alive on purpose (see ApplyFloat) and only die when pruned, so without this a
+        // pad that was on keeps floating until the level ends; and a grab spot left standing would
+        // still take toggles. Clients also get told the host is no longer running it.
+        private void SwitchOff()
+        {
+            if (SemiFunc.IsMasterClientOrSingleplayer())
+                StampRoom(false);
+            if (_activeAffects.Count == 0 && _anchors.Count == 0)
+                return;
+            _seen.Clear();
+            PruneLeftBehind();
+            foreach (GameObject anchor in _anchors.Values)
+                if (anchor != null)
+                    Object.Destroy(anchor);
+            _anchors.Clear();
+            _pulsed.Clear();
+            ZeroGravityExtraction.LogInfo("Switched off: anchors and affects torn down.");
         }
 
         // Host side: write (or clear) the presence flag on the room. Cheap to call every tick,
