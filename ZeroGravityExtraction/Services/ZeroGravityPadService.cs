@@ -108,7 +108,10 @@ namespace ZeroGravityExtraction.Services
                 SwitchOff();
                 return;
             }
-            if (RoundDirector.instance == null)
+            // The shop's till is an ExtractionPoint and it registers itself in the same list, so
+            // without this a grab spot lands on it and your shopping can be floated off the pad
+            // mid-purchase. The truck and the lobby are out for the same reason. Levels only.
+            if (RoundDirector.instance == null || !SemiFunc.RunIsLevel())
                 return;
 
             // Build anchors only where they'll do something: when we're the host, or when the host
