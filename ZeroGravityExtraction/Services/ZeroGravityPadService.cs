@@ -611,12 +611,13 @@ namespace ZeroGravityExtraction.Services
         // over a modded itemDictionary isn't fixed, so the pick is ranked rather than first-wins,
         // and never by name. FireOrb hands the orb's path to PhotonNetwork.Instantiate, the same
         // call the staff itself makes in ItemStaffZeroGravity.CastSpell, and MultiplayerPool resolves
-        // that path from its cache, a loaded AssetBundle, or Resources. So:
+        // that path with Resources.Load<GameObject> or, for an "AssetBundles/..." path, a loaded
+        // bundle. So:
         //  - a bundle-backed orb (Bundle set) or one with no path is skipped outright: the pool can
         //    only find it if the bundle happens to be loaded, and the affect chain is theirs anyway;
-        //  - an orb that Resources.Load answers for is the vanilla staff's. Taken on sight;
-        //  - a pool-registered orb (REPOLib NetworkPrefabs writes the pool path into the PrefabRef
-        //    with no bundle) is spawnable, so it's kept as a fallback if no vanilla one turns up.
+        //  - an orb that plain Resources.Load answers for is the vanilla staff's. Taken on sight;
+        //  - an orb only the typed load answers for is still spawnable through the pool, so it's
+        //    kept as a fallback in case a lobby has a replacement staff and no vanilla one.
         private bool TryResolveEffect()
         {
             StatsManager stats = StatsManager.instance;
@@ -649,13 +650,19 @@ namespace ZeroGravityExtraction.Services
                 if (affectPrefab == null || affectPrefab.GetComponentInChildren<SemiAffectZeroGravity>(true) == null)
                     continue;
 
+                // The two loads are not the same question. Resources.Load<GameObject>(path) compiles
+                // to Resources.Load(path, typeof(GameObject)), which is the overload REPOLib patches
+                // to hand back the prefabs mods register with it, so it answers for a look-alike as
+                // readily as for the staff. The untyped Resources.Load(path) asks for typeof(Object),
+                // which that patch passes straight through, so it only answers for an orb that really
+                // sits in a Resources folder. That, and nothing else, is the vanilla staff.
                 string path = projectile.ResourcePath;
-                if (Resources.Load<GameObject>(path) != null)
+                if (Resources.Load(path) != null)
                 {
                     Adopt(item!, affectPrefab, path, skipped, "vanilla");
                     return true;
                 }
-                if (fallbackItem == null)
+                if (fallbackItem == null && Resources.Load<GameObject>(path) != null)
                 {
                     fallbackItem = item;
                     fallbackAffect = affectPrefab;
@@ -665,7 +672,7 @@ namespace ZeroGravityExtraction.Services
 
             if (fallbackItem != null)
             {
-                Adopt(fallbackItem, fallbackAffect!, fallbackPath!, skipped, "pool-registered, no vanilla staff found");
+                Adopt(fallbackItem, fallbackAffect!, fallbackPath!, skipped, "registered by another mod, no vanilla staff found");
                 return true;
             }
 
