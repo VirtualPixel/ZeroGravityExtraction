@@ -134,8 +134,9 @@ namespace ZeroGravityExtraction.Services
             else
                 DropAnchors(null); // the host cleared the stamp, so our grab spots do nothing now
 
-            // Only the host runs the float and owns the toggle state. The host simulates physics,
-            // so the lifting/tumbling syncs to everyone; the sparkle shows on the host's screen.
+            // Only the host runs the float and owns the toggle state. It simulates physics, so the
+            // lifting and tumbling syncs to everyone, and it drives the effect the other clients
+            // spawn for themselves.
             if (!host)
                 return;
             if (_resolveFailed)
@@ -180,7 +181,7 @@ namespace ZeroGravityExtraction.Services
         {
             if (SemiFunc.IsMasterClientOrSingleplayer())
                 StampRoom(false);
-            if (_activeAffects.Count == 0 && _anchors.Count == 0)
+            if (_activeAffects.Count == 0 && _anchors.Count == 0 && _dronesEncouraged.Count == 0)
                 return;
             _seen.Clear();
             PruneLeftBehind();
