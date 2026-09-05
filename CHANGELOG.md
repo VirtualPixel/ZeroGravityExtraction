@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.2
 
 - Modded clients learn the host runs the mod from a room property instead of a one-shot RPC sent while they're still loading, so a late joiner always gets their grab spot.
 - Every toggle path (head touch, grab, client request) shares one cooldown. A client spamming toggle requests can't machine-gun the drone sound any more.
